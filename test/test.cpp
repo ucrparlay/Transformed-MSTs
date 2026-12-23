@@ -230,22 +230,18 @@ int main(int argc, char** argv) {
   using tmst::LinkMode;
   Test<tmst::OECForest<>>(seed);
   Test<tmst::WeightedDSU<>>(seed);
-  Test<tmst::LazyAMTree<LinkMode::kPerch>>(seed);
-  Test<tmst::LazyAMTree<LinkMode::kStitch>>(seed);
-  Test<tmst::StrictAMTree<LinkMode::kPerch>>(seed);
-  Test<tmst::StrictAMTree<LinkMode::kStitch>>(seed);
-  Test<tmst::StrictAMTree<LinkMode::kPerch, int, true>>(seed);
-  Test<tmst::StrictAMTree<LinkMode::kStitch, int, true>>(seed);
+  Test<tmst::LazyAMTree<LinkMode::Perch>>(seed);
+  Test<tmst::LazyAMTree<LinkMode::Stitch2Side>>(seed);
+  Test<tmst::StrictAMTree<LinkMode::Perch>>(seed);
+  Test<tmst::StrictAMTree<LinkMode::Stitch2Side>>(seed);
   Test<tmst::BottleneckTree<>>(seed);
-  Test<tmst::RivalTree<LinkMode::kPerch>>(seed);
-  Test<tmst::RivalTree<LinkMode::kStitch>>(seed);
-  Test<tmst::RivalTree<LinkMode::kPerch, int, true>>(seed);
-  Test<tmst::RivalTree<LinkMode::kStitch, int, true>>(seed);
+  Test<tmst::RivalTree<LinkMode::Perch>>(seed);
+  Test<tmst::RivalTree<LinkMode::Stitch2Side>>(seed);
   Test<tmst::LinkCutTree<>>(seed);
   // Other weight types.
-  Test<tmst::LazyAMTree<LinkMode::kStitch, int64_t>>(seed);
-  Test<tmst::StrictAMTree<LinkMode::kPerch, double>>(seed);
-  Test<tmst::RivalTree<LinkMode::kStitch, int64_t>>(seed);
+  Test<tmst::LazyAMTree<LinkMode::Stitch2Side, int64_t>>(seed);
+  Test<tmst::StrictAMTree<LinkMode::Perch, double>>(seed);
+  Test<tmst::RivalTree<LinkMode::Stitch2Side, int64_t>>(seed);
   if (failures > 0) {
     std::printf("%d failure(s)\n", failures);
     return 1;

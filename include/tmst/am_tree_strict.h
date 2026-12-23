@@ -9,7 +9,6 @@
 #include <limits>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -102,137 +101,8 @@ class ChildrenBySize {
   std::vector<uint8_t> group;
 };
 
-// The same as ChildrenBySize, but the nonempty heads are kept in a hash table
-// keyed by (y, g), so the space is O(n) instead of O(n log n). Open
-// addressing with linear probing and backward-shift deletion; the table has
-// at least 2n slots and at most n - 1 entries.
-class HashedChildrenBySize {
- public:
-  explicit HashedChildrenBySize(int n)
-      : groups(std::max(1, static_cast<int>(std::bit_width(
-                               static_cast<unsigned>(std::max(n, 0)))))),
-        bits(std::bit_width(std::bit_ceil(2 * static_cast<std::size_t>(
-                 std::max(n, 1)))) - 1),
-        mod((std::size_t{1} << bits) - 1),
-        slots(mod + 1),
-        mask(n, 0),
-        next(n, -1),
-        prev(n, -1),
-        group(n, 0) {}
-
-  void Add(int y, int c, int size) {
-    int g = group[c] = static_cast<uint8_t>(Group(size));
-    Slot& e = slots[Find(y, g)];
-    prev[c] = -1;
-    if (e.y == -1) {
-      e = {y, c, static_cast<uint8_t>(g)};
-      next[c] = -1;
-      mask[y] |= uint32_t{1} << g;
-    } else {
-      next[c] = e.head;
-      prev[e.head] = c;
-      e.head = c;
-    }
-  }
-
-  void Remove(int y, int c) {
-    int g = group[c];
-    if (prev[c] != -1) {
-      next[prev[c]] = next[c];
-    } else if (next[c] != -1) {
-      slots[Find(y, g)].head = next[c];
-    } else {
-      Erase(Find(y, g));
-      mask[y] &= ~(uint32_t{1} << g);
-    }
-    if (next[c] != -1) prev[next[c]] = prev[c];
-  }
-
-  // The child alone in the highest group, or -1; no other child can be heavy.
-  int Candidate(int y) const {
-    if (mask[y] == 0) return -1;
-    int c = slots[Find(y, std::bit_width(mask[y]) - 1)].head;
-    return next[c] == -1 ? c : -1;
-  }
-
-  // Checks that the lists hold exactly the children given by p, grouped by s.
-  bool Check(const std::vector<int>& p, const std::vector<int>& s) const {
-    const int n = static_cast<int>(p.size());
-    std::vector<int> num_children(n, 0), listed(n, 0);
-    for (int x = 0; x < n; x++) {
-      if (p[x] != -1) num_children[p[x]]++;
-    }
-    std::size_t entries = 0, nonempty = 0;
-    for (const Slot& e : slots) entries += e.y != -1;
-    for (int y = 0; y < n; y++) {
-      for (int g = 0; g < groups; g++) {
-        const Slot& e = slots[Find(y, g)];
-        bool listed_here = (mask[y] >> g & 1) != 0;
-        if ((e.y != -1) != listed_here) return false;
-        if (!listed_here) continue;
-        nonempty++;
-        int last = -1;
-        for (int c = e.head; c != -1; c = next[c]) {
-          if (p[c] != y || group[c] != g || Group(s[c]) != g) return false;
-          if (prev[c] != last) return false;
-          if (++listed[y] > num_children[y]) return false;
-          last = c;
-        }
-      }
-      if (mask[y] >> groups != 0 || listed[y] != num_children[y]) return false;
-    }
-    return entries == nonempty;
-  }
-
- private:
-  struct Slot {
-    int y = -1;  // -1 for an empty slot
-    int head = -1;
-    uint8_t g = 0;
-  };
-
-  static int Group(int size) {
-    return std::bit_width(static_cast<unsigned>(size)) - 1;
-  }
-
-  std::size_t Home(int y, int g) const {
-    uint64_t key = static_cast<uint64_t>(y) * groups + g;
-    return static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ull) >>
-                                    (64 - bits));
-  }
-
-  // The slot of (y, g), or the empty slot where it would go.
-  std::size_t Find(int y, int g) const {
-    std::size_t i = Home(y, g);
-    while (slots[i].y != -1 && (slots[i].y != y || slots[i].g != g)) {
-      i = (i + 1) & mod;
-    }
-    return i;
-  }
-
-  void Erase(std::size_t i) {
-    for (std::size_t j = (i + 1) & mod; slots[j].y != -1; j = (j + 1) & mod) {
-      std::size_t h = Home(slots[j].y, slots[j].g);
-      if (((j - h) & mod) >= ((j - i) & mod)) {
-        slots[i] = slots[j];
-        i = j;
-      }
-    }
-    slots[i] = Slot{};
-  }
-
-  int groups;
-  int bits;
-  std::size_t mod;
-  std::vector<Slot> slots;
-  std::vector<uint32_t> mask;
-  std::vector<int> next, prev;
-  std::vector<uint8_t> group;
-};
-
-// The strict AM-tree: DownwardCalibrate after every link, so the rule always
-// holds. kHash selects HashedChildrenBySize.
-template <LinkMode kLink, class W = int, bool kHash = false>
+// DownwardCalibrate restores the strict AM-tree rule after every link.
+template <LinkMode kLink, class W = int>
 class StrictAMTree {
  public:
   using weight_type = W;
@@ -240,14 +110,15 @@ class StrictAMTree {
   explicit StrictAMTree(int n) : p(n, -1), wt(n, kInf), s(n, 1), children(n) {}
 
   static std::string Name() {
-    return std::string("am-strict-") + ToString(kLink) +
-           (kHash ? "-hash" : "");
+    const char* link =
+        kLink == LinkMode::Stitch2Side ? "stitch" : ToString(kLink);
+    return std::string("am-strict-") + link;
   }
 
   void Insert(int u, int v, W w) {
     assert(w < kInf);
     if (u == v) return;
-    if constexpr (kLink == LinkMode::kPerch) {
+    if constexpr (kLink == LinkMode::Perch) {
       PerchLink(u, v, w);
     } else {
       StitchLink(u, v, w);
@@ -255,7 +126,12 @@ class StrictAMTree {
   }
 
   std::optional<W> PathMax(int u, int v) const {
-    return PathMaxWalk(p, wt, u, v);
+    return PathMaxByParentRank(p, wt, s, u, v);
+  }
+
+  // Optional mutating query. The ordinary PathMax stays read-only.
+  std::optional<W> PathMaxShortcut(int u, int v) {
+    return ShortcutQuery(u, v, [](int, int) {});
   }
 
   bool Check() const {
@@ -267,6 +143,38 @@ class StrictAMTree {
   }
 
  private:
+  // A shortcut removes x from every skipped subtree. Only that subtree's
+  // root can acquire a heavy child. Save its original parent before fixing
+  // it, since a rotation can change the parent. The receiver's total size
+  // is unchanged, and each new child fits inside its old path child.
+  template <class Visit>
+  std::optional<W> ShortcutQuery(int u, int v, Visit visit) {
+    if (u == v) return std::nullopt;
+    auto meeting = WalkByParentRank<true>(p, wt, s, u, v, [&](int x, int y) {
+      if (wt[x] < wt[y]) {
+        visit(0, 0);
+        return false;
+      }
+      Unlink(x);
+      int skipped = 0, writes = 1;
+      do {
+        int z = p[y];
+        Unlink(y);
+        s[y] -= s[x];
+        Link(y);
+        writes += DownwardCalibrate(y);
+        ++skipped;
+        y = z;
+      } while (wt[x] >= wt[y]);
+      p[x] = y;
+      Link(x);
+      visit(skipped, writes);
+      return true;  // Refresh both parents after the repairs.
+    });
+    if (meeting.vertex == -1) return std::nullopt;
+    return meeting.weight;
+  }
+
   static constexpr W kInf = std::numeric_limits<W>::max();
 
   void Link(int c) {
@@ -303,8 +211,13 @@ class StrictAMTree {
     Link(y);
   }
 
-  void DownwardCalibrate(int y) {
-    for (int c; (c = HeavyChild(y)) != -1;) Promote(c);
+  int DownwardCalibrate(int y) {
+    int writes = 0;
+    for (int c; (c = HeavyChild(y)) != -1;) {
+      writes += p[y] == -1 || wt[c] < wt[y] ? 2 : 1;
+      Promote(c);
+    }
+    return writes;
   }
 
   // Promotes x until it is a root or a child of stop.
@@ -331,30 +244,43 @@ class StrictAMTree {
     for (int x = u; x != -1; x = p[x]) DownwardCalibrate(x);
   }
 
-  // Algorithm 2, as in LazyAMTree. The children lists are not touched in the
-  // loop, so every vertex is still listed under its old parent afterwards.
+  // Use the original sizes throughout the stitch. Child lists retain the
+  // old parents until the stitch finishes and the sizes are recomputed.
   void StitchLink(int u, int v, W w) {
     left.clear();
     int a = u, b = v;
     bool attached = false;
+    auto order_by_size = [&] {
+      if (s[b] < s[a] || (s[b] == s[a] && b < a)) std::swap(a, b);
+    };
+    auto record = [&](int x, int parent) {
+      const int old_size = kLink == LinkMode::Stitch1Side ? s[x] : 0;
+      left.push_back({x, parent, old_size});
+    };
     while (a != b && a != -1 && b != -1) {
-      if (w > wt[a]) {
-        if (attached) left.push_back({a, p[a], 0});
+      // Single-side checks only the lower-ranked endpoint.
+      if constexpr (kLink == LinkMode::Stitch1Side) order_by_size();
+      if (w >= wt[a]) {
+        if (attached) record(a, p[a]);
         a = p[a];
-      } else if (w > wt[b]) {
-        if (attached) left.push_back({b, p[b], 0});
-        b = p[b];
-      } else {
-        if (s[b] < s[a] || (s[b] == s[a] && b < a)) std::swap(a, b);
-        attached = true;
-        int pa = p[a];
-        W wa = wt[a];
-        left.push_back({a, pa, 0});
-        p[a] = b;
-        wt[a] = w;
-        a = pa;
-        w = wa;
+        continue;
       }
+      if constexpr (kLink == LinkMode::Stitch2Side) {
+        if (w >= wt[b]) {
+          if (attached) record(b, p[b]);
+          b = p[b];
+          continue;
+        }
+        order_by_size();
+      }
+      attached = true;
+      int pa = p[a];
+      W wa = wt[a];
+      record(a, pa);
+      p[a] = b;
+      wt[a] = w;
+      a = pa;
+      w = wa;
     }
     if (!attached) return;
 
@@ -362,7 +288,8 @@ class StrictAMTree {
     // the attached tree.
     int z = a == b ? a : -1;
     int top = a == b ? -1 : (a == -1 ? b : a);
-    KeepLastLeft();
+    // Single-side leaves vertices once, in increasing original size order.
+    if constexpr (kLink == LinkMode::Stitch2Side) KeepLastLeft();
 
     for (const Left& e : left) {
       if (e.p != -1) children.Remove(e.p, e.v);
@@ -420,7 +347,7 @@ class StrictAMTree {
   std::vector<int> p;  // parent, -1 for a root
   std::vector<W> wt;   // parent edge weight, max() for a root
   std::vector<int> s;  // subtree size
-  std::conditional_t<kHash, HashedChildrenBySize, ChildrenBySize> children;
+  ChildrenBySize children;
   std::vector<Left> left;
 };
 

@@ -1,6 +1,8 @@
-# OEC-forest and Rival-tree technical report
+# Technical report on balanced transformed MSTs
 
-The [OEC-forest analysis](#sec-oec) covers the exact depth law and its extensions to priority-based stitch and [not_amir’s weighted DSU][weighted-dsu-post]. The [Rival-tree analysis](#sec-hb) covers the balance rule, both link procedures, and the worst-case stitch construction. Numbered items in the Rival-tree analysis use the prefix R.
+The [OEC-forest analysis](#sec-oec) covers the exact depth law and its extensions to priority-based stitch and [not_amir’s weighted DSU][weighted-dsu-post]. The [Rival-tree analysis](#sec-hb) covers the balance rule, both link procedures, and the worst-case stitch construction.
+
+The [2–3 T-MST](#sec-23) and [AM-tree Pro](#sec-am-pro) use stronger balance conditions to guarantee logarithmic worst-case time for both insertions and queries. The first controls the heights of sibling subtrees and the second controls their sizes.
 
 ## Preliminaries
 
@@ -12,7 +14,9 @@ Let $G_t$ be the undirected graph on $n$ vertices after the first $t$ insertions
 
 We set $`\mathrm{PM}_{G_t}(u,v)=+\infty`$ for vertices in different components and $`\mathrm{PM}_{G_t}(u,u)=-\infty`$ for the empty path. The C++ method `PathMax` returns `std::nullopt` in both cases.
 
-The maintained forest $T_t$ stores a parent $p(v)$ and the weight $\mathit{wt}(v)$ of the parent edge. At a root, $p(v)=\bot$ (`null` in the pseudocode) and $\mathit{wt}(v)=+\infty$. The C++ implementations require input weights strictly below `std::numeric_limits<W>::max()`, which represents the root weight. Depth counts the edges from a vertex to its root, and height counts the edges on its longest downward path.
+The maintained forest $T_t$ stores a parent $p(v)$ and the weight $\mathit{wt}(v)$ of the parent edge. At a root, $p(v)=\bot$ (`null` in the pseudocode) and $\mathit{wt}(v)=+\infty$. The C++ implementations require input weights strictly below `std::numeric_limits<W>::max()`, which represents the root weight.
+
+The *height* $h(v)$ counts the vertices on a longest downward path starting at $v$, so a leaf has height $1$. The *depth* of $v$ counts the edges from $v$ to its root, so a root has depth $0$. Thus $\mathrm{height}(T)=1+\max_v\mathrm{depth}_T(v)$ for a nonempty forest $T$.
 
 A transformed minimum spanning tree (T-MST) of $G_t$ is a rooted forest with the same path-max values as $G_t$ and the same multiset of edge weights as a minimum spanning forest of $G_t$. For a forest, path-max equivalence already implies the weight condition. A minimum spanning forest realizes the path-max values of $G_t$ on its tree paths. Thus, at every threshold $\tau$, both forests have the same components using edges of weight at most $\tau$, and in each forest the number of such edges is $n$ minus the number of these components.
 
@@ -205,25 +209,29 @@ The exact law concerns one vertex at a time. The joint distribution of the depth
 
 Fix any insertion sequence $\sigma$ and any time $t$.
 
-- **(i)** For every $h\ge 0$, $\Pr\bigl[\mathrm{height}(T_t)\ge h\bigr] \le n(n+1)/2^{h+1}$. In particular, for every $c>0$, $\mathrm{height}(T_t)<(c+2)\log_2 n$ with probability at least $1-n^{-c}$.
+- **(i)** For every $h\ge 1$, $\Pr\bigl[\mathrm{height}(T_t)\ge h\bigr] \le n(n+1)/2^h$. In particular, for every $c>0$, $\mathrm{height}(T_t)<1+(c+2)\log_2 n$ with probability at least $1-n^{-c}$.
 
-- **(ii)** For every $\beta\ge 1$, $\Pr\bigl[\mathrm{height}(T_t)\ge \beta\ln n\bigr] \le n^{-\beta(\ln\beta-1)}$. In particular, for every constant $\beta>e$, $\mathrm{height}(T_t)<\beta\ln n$ with probability $1-n^{-\Omega(1)}$.
+- **(ii)** For every $\beta\ge 1$, $\Pr\bigl[\mathrm{height}(T_t)\ge 1+\beta\ln n\bigr] \le n^{-\beta(\ln\beta-1)}$. In particular, for every constant $\beta>e$, $\mathrm{height}(T_t)<1+\beta\ln n$ with probability $1-n^{-\Omega(1)}$.
 
 **Proof.**
 
-Let $x$ be a vertex, $s=|C(x)|\le n$, and $a\ge 1$. By Markov’s inequality applied to $a^{\mathrm{depth}(x)}$, we have $\Pr[\mathrm{depth}(x)\ge h]\le\mathbb{E}[a^{\mathrm{depth}(x)}]/a^h$ for every $h\ge 0$. For (i), take $a=2$: by [Theorem 1](#thm-oec-exact), $\Pr[\mathrm{depth}(x)\ge h]\le (s+1)/2^{h+1}\le(n+1)/2^{h+1}$. A union bound over the $n$ vertices gives the first claim, and for $h=(c+2)\log_2 n$ the bound is $n(n+1)/(2n^{c+2})\le n^{-c}$. For (ii), [Theorem 1](#thm-oec-exact), the inequality $1+y\le e^y$, and $H_s-1\le\ln s\le\ln n$ give
+The forest has height at least $h$ exactly when some vertex has depth at least $h-1$. For a vertex $x$ in a component of size $s$, Markov's inequality gives $\Pr[\mathrm{depth}(x)\ge d]\le\mathbb{E}[a^{\mathrm{depth}(x)}]/a^d$ for $a\ge 1$ and $d\ge 0$.
+
+For (i), set $a=2$ and $d=h-1$. By [Theorem 1](#thm-oec-exact), the probability for $x$ is at most $(s+1)/2^h$. A union bound over all $n$ vertices gives $n(n+1)/2^h$, which is at most $n^{-c}$ for $h=1+(c+2)\log_2 n$.
+
+For (ii), [Theorem 1](#thm-oec-exact), the inequality $1+y\le e^y$, and $H_s-1\le\ln s\le\ln n$ give
 ```math
 \mathbb{E}\bigl[a^{\mathrm{depth}(x)}\bigr]=\prod_{i=2}^{s}\Bigl(1+\frac{a-1}{i}\Bigr)\le e^{(a-1)(H_s-1)}\le n^{a-1}.
 ```
-Take $a=\beta$ and $h=\beta\ln n$, so that $a^h=n^{\beta\ln\beta}$. Then $\Pr[\mathrm{depth}(x)\ge\beta\ln n]\le n^{\beta-1-\beta\ln\beta}$, and a union bound over the $n$ vertices gives $n^{\beta-\beta\ln\beta}=n^{-\beta(\ln\beta-1)}$. For $\beta>e$ the exponent $\beta(\ln\beta-1)$ is a positive constant. $\square$
+Take $a=\beta$ and $d=\beta\ln n$, so that $a^d=n^{\beta\ln\beta}$. Then $\Pr[\mathrm{depth}(x)\ge\beta\ln n]\le n^{\beta-1-\beta\ln\beta}$, and a union bound over the $n$ vertices gives $n^{\beta-\beta\ln\beta}=n^{-\beta(\ln\beta-1)}$. For $\beta>e$ the exponent $\beta(\ln\beta-1)$ is a positive constant. $\square$
 
-For example, part (ii) gives height less than $3.6\ln n\approx2.5\log_2 n$ with probability at least $1-1/n$, compared with $3\log_2 n$ from part (i). When $G_t$ is connected, a fixed vertex has expected depth $H_n-1$. Applying a Chernoff lower-tail bound to its Bernoulli sum also gives depth $\Omega(\log n)$ with high probability.
+For example, part (ii) gives height less than $1+3.6\ln n\approx 1+2.5\log_2 n$ with probability at least $1-1/n$, compared with $1+3\log_2 n$ from part (i). When $G_t$ is connected, a fixed vertex has expected depth $H_n-1$. Applying a Chernoff lower-tail bound to its Bernoulli sum also gives depth $\Omega(\log n)$ with high probability.
 
 **Corollary 1.**
 
 <a name="cor-ops"></a>
 
-For an insertion sequence of length $M$, with probability at least $`1-M\,n^{-c}`$, the forest has height less than $(c+2)\log_2 n$ at all times. In particular, if $M$ is polynomial in $n$, then every update and every path-max query takes $O(\log n)$ time with high probability.
+For an insertion sequence of length $M$, with probability at least $`1-M\,n^{-c}`$, the forest has height less than $1+(c+2)\log_2 n$ at all times. In particular, if $M$ is polynomial in $n$, then every update and every path-max query takes $O(\log n)$ time with high probability.
 
 **Proof.**
 
@@ -423,7 +431,7 @@ Here the adversary uses $\pi$ to choose the edges. In contrast, if the $n-1$ edg
 
 <a name="sec-hb"></a>
 
-The strict AM-tree bounds the subtree size of every child relative to its parent. The Rival-tree balances the heights of the children, as in an AVL tree. A tall child needs a rival of almost the same height. It guarantees height at most $\log_\varphi(n+1)<1.441\log_2(n+1)$, where $\varphi=(1+\sqrt5)/2$. With either link, a path-max query takes $O(\log n)$ worst-case time. With array-indexed child lists, an insertion takes $O(\log n)$ amortized and $O(\log^2 n)$ worst-case time. The stitch analysis assumes distinct weights.
+The strict AM-tree bounds the subtree size of every child relative to its parent. The Rival-tree balances the heights of the children, as in an AVL tree. A tall child needs a rival of almost the same height. It guarantees height at most $1+\log_\varphi(n+1)<1+1.441\log_2(n+1)$, where $\varphi=(1+\sqrt5)/2$. With either link, a path-max query takes $O(\log n)$ worst-case time. With array-indexed child lists, an insertion takes $O(\log n)$ amortized and $O(\log^2 n)$ worst-case time. The stitch analysis assumes distinct weights.
 
 ### Algorithms
 
@@ -493,7 +501,7 @@ Fix(y):
         UpdateHeight(y)
 
 UpdateHeight(y):
-    k = 0 if y has no children, else 1 + the largest stored child height
+    k = 1 if y has no children, else 1 + the largest stored child height
     if k == h(y): return
     if p(y) != null: remove y from the list for (p(y), h(y))
     h(y) = k
@@ -504,15 +512,17 @@ A path-max query on $u$ and $v$ walks from $u$ and $v$ to their lowest common an
 
 ### Balance and height
 
-For a vertex $y$, let $c_1(y)\ge c_2(y)$ be the largest and the second largest height of a child of $y$, where a missing value is $-1$; thus $h(y)=c_1(y)+1$.
+For a vertex $y$, let $c_1(y)\ge c_2(y)$ be the largest and the second largest height of a child of $y$, taking missing values to be $0$. Then $h(y)=c_1(y)+1$.
 
 **Definition R1.**
 
 <a name="def-hb"></a>
 
-A vertex $y$ is *balanced* if $c_1(y)\le 1$ or $c_2(y)\ge c_1(y)-1$. Otherwise $y$ is *unbalanced*; then $y$ has a unique tallest child, called its *heavy child*, whose height is at least $2$, and every other child of $y$ has height at most $h(y)-3$. A forest is *balanced* if all its vertices are balanced. The *Rival-tree* is a T-MST that is kept balanced.
+A vertex $y$ is *balanced* if $c_1(y)\le 2$ or $c_2(y)\ge c_1(y)-1$. Equivalently, every vertex of height $k\ge4$ must have a child of height $k-1$ and another child, a *rival*, of height at least $k-2$. We call this condition the *rival rule*.
 
-In other words, a vertex of height $k\ge3$ is balanced if it has a child of height $k-1$ and another child, a *rival*, of height at least $k-2$; we call this condition the *rival rule*. Whether $y$ is balanced, and its height, depend only on the multiset of the heights of its children. The following observation is immediate.
+An unbalanced vertex $y$ has a unique tallest child, its *heavy child*, of height at least $3$. Every other child has height at most $h(y)-3$. A *Rival-tree* is a T-MST in which every vertex is balanced.
+
+Whether $y$ is balanced, and its height, depend only on the multiset of the heights of its children. The following observation is immediate.
 
 **Fact R1.**
 
@@ -524,11 +534,15 @@ Let $O$ be a nonempty set of children of $y$ whose heights, as a multiset, satis
 
 <a name="lem-hb-height"></a>
 
-Every tree of a balanced forest with $s$ vertices has height at most $\log_\varphi(s+1)$.
+Every balanced tree with $s$ vertices has height at most $1+\log_\varphi(s+1)$.
 
 **Proof.**
 
-Let $S(k)$ be the minimum number of vertices of a balanced tree of height $k$. Clearly $S(0)=1$, $S(1)=2$, $S(2)=3$, and $S$ is increasing, since the subtree of a tallest child of the root is a balanced tree of height $k-1$. For $k\ge3$, the root has a child of height $k-1$ and another child of height at least $k-2$, so $S(k)\ge S(k-1)+S(k-2)+1$. Let $F_i$ denote the Fibonacci numbers, with $F_1=F_2=1$. Then $S(k)+1\ge F_{k+2}$ for every $k\ge1$: this holds for $k=1,2$, since $3\ge F_3$ and $4\ge F_4$, and for $k\ge3$ we have $S(k)+1\ge (S(k-1)+1)+(S(k-2)+1)\ge F_{k+1}+F_k=F_{k+2}$. Since $F_{k+2}\ge\varphi^k$, a balanced tree of height $k\ge1$ with $s$ vertices satisfies $s+1\ge\varphi^k$. $\square$
+Let $S(k)$ be the minimum size of a balanced tree of height $k$. Paths give $S(1)=1$, $S(2)=2$, and $S(3)=3$. The function $S$ is increasing because the subtree of a tallest child has height $k-1$. For $k\ge4$, the rival rule gives
+```math
+S(k)+1\ge (S(k-1)+1)+(S(k-2)+1).
+```
+The three base cases satisfy $S(k)+1\ge\varphi^{k-1}$. The recurrence and $\varphi^2=\varphi+1$ prove the same inequality by induction for every $k$. Taking logarithms gives the claim. $\square$
 
 ### Rebalancing
 
@@ -536,17 +550,17 @@ Let $S(k)$ be the minimum number of vertices of a balanced tree of height $k$. C
 
 <a name="rival-layout"></a>
 
-Every vertex $v$ stores $p(v)$, $\mathit{wt}(v)$, $h(v)$, and a doubly linked list for each stored child height. A bit mask identifies the nonempty lists. When a child changes parents, move its list entry from the old parent to the new one, using its current stored height. Roots have no such entry. When only a child's stored height changes, `UpdateHeight` moves its entry between lists of the same parent. Each list operation updates the corresponding bit when the list gains its first child or loses its last. [Algorithm R3](#alg-hb)
+Every vertex $v$ stores $p(v)$, $\mathit{wt}(v)$, $h(v)$, and a doubly linked list for each stored child height. A bit mask identifies the nonempty lists. When a child changes parents, move its list entry from the old parent to the new one, using its current stored height. Roots have no such entry. The [C++ implementation](include/tmst/rival_tree.h) indexes the lists by $h(v)-1$, so the first list holds leaves. When only a child's stored height changes, `UpdateHeight` moves its entry between lists of the same parent. Each list operation updates the corresponding bit when the list gains its first child or loses its last. [Algorithm R3](#alg-hb)
 
 All heights are $O(\log n)$, so each mask fits in $O(1)$ machine words. With an array of list heads per vertex, finding a tallest child, computing the height, testing balance, and adding or removing a child each take $O(1)$ worst-case time. This layout uses $O(n\log n)$ space and gives the insertion time bounds in the two theorems below.
 
-There are at most $n-1$ nonempty (parent, height) lists, so storing their heads in a hash table takes $O(n)$ space. If table operations take expected $O(1)$ time for inputs independent of the random hash function, the expected time is $O(\log n)$ amortized per insertion and $O(\log^2 n)$ for any single insertion. The C++ option `kHash=true` uses linear probing with a fixed multiplicative hash. A time guarantee for that implementation requires a bound on its probe lengths for the keys encountered. Path-max queries use only parent pointers and edge weights, so their worst-case bound applies to both layouts. [RivalTree implementation](include/tmst/rival_tree.h)
+Path-max queries use only parent pointers and edge weights.
 
 **The rebalancing procedure.**
 
 The procedure $\mathrm{Fix}(y)$ in [Algorithm R3](#alg-hb) promotes the heavy child of $y$ as long as $y$ is unbalanced, and $\mathrm{Rebalance}(P)$ calls $\mathrm{Fix}$ on every vertex of a set $P$, from the bottom up. In the analysis we use the potential
 ```math
-\Psi=\sum_{v\in V}h(v).
+\Psi=\sum_{v\in V}\bigl(h(v)-1\bigr).
 ```
 
 **Lemma R2.**
@@ -555,7 +569,7 @@ The procedure $\mathrm{Fix}(y)$ in [Algorithm R3](#alg-hb) promotes the heavy ch
 
 Let $y$ be a vertex whose proper descendants are all balanced, and let $z=p(y)$ before the call $\mathrm{Fix}(y)$.
 
-- **(i)** Every promotion in [the promotion step of Fix](#alg-hb) decreases $h(y)$ by at least $2$ and does not increase the height of any vertex; hence it decreases $\Psi$ by at least $2$, and $\mathrm{Fix}(y)$ performs at most $h(y)/2$ promotions.
+- **(i)** Every promotion in [the promotion step of Fix](#alg-hb) decreases $h(y)$ by at least $2$ and does not increase the height of any vertex; hence it decreases $\Psi$ by at least $2$, and $\mathrm{Fix}(y)$ performs at most $(h(y)-1)/2$ promotions.
 
 - **(ii)** After the call, $y$ and all its original proper descendants are balanced. Throughout the call, only $y$ and its ancestors at entry can change height.
 
@@ -565,7 +579,7 @@ Let $y$ be a vertex whose proper descendants are all balanced, and let $z=p(y)$ 
 
 Let $R$ be the children of $y$ promoted by rotation so far. The current parent $q$ of $y$ is either its original parent $z$ or a vertex in $R$. Maintain that every proper descendant of $y$ is balanced and each $r\in R$ keeps its original children and height. Its additional children have height below $h(r)$.
 
-In one iteration the heavy child $c$ has height $k\ge2$, so $h(y)=k+1$ and all other children have height at most $k-2$. Removing $c$ drops $h(y)$ to at most $k-1$. A shortcut leaves the subtree of $c$ intact. A rotation also gives $c$ the child $y$ of height at most $k-1$, so its original children still witness its height and balance by [Fact R1](#fact-hb-extra).
+In one iteration the heavy child $c$ has height $k\ge3$, so $h(y)=k+1$ and all other children have height at most $k-2$. Removing $c$ drops $h(y)$ to at most $k-1$. A shortcut leaves the subtree of $c$ intact. A rotation also gives $c$ the child $y$ of height at most $k-1$, so its original children still witness its height and balance by [Fact R1](#fact-hb-extra).
 
 The parent $q$, if present, replaces a child of height $k+1$ by children of height at most $k$. When $q\in R$, its original children still witness its height and balance. When $q=z$, its maximum child height can only decrease, and a decrease can propagate only to its ancestors. Among the original proper descendants of $y$, a child promoted by rotation keeps its height by the invariant, and every other vertex keeps its subtree. This proves (i) and the height claim in (ii). At termination $y$ is balanced, and the invariant gives balance for its original proper descendants, proving (ii). Only $y$ and the promoted children change parents. The changed child sets belong to those vertices and $z$, giving (iii). $\square$
 
@@ -599,7 +613,7 @@ A promotion of $x$ with parent $y$ changes only the parents of $x$ and, in the c
 
 <a name="thm-hb-perch"></a>
 
-Consider the Rival-tree with the perch-based link, starting from $n$ isolated vertices. After every insertion, the forest is a balanced T-MST of the current graph, so its height is at most $\log_\varphi(n+1)$, and every path-max query takes $O(\log n)$ worst-case time. With the array of list heads, every insertion takes $O(\log n)$ amortized time and $O(\log^2 n)$ worst-case time. [Data layout](#rival-layout)
+Consider the Rival-tree with the perch-based link, starting from $n$ isolated vertices. After every insertion, the forest is a balanced T-MST of the current graph, so its height is at most $1+\log_\varphi(n+1)$, and every path-max query takes $O(\log n)$ worst-case time. With the array of list heads, every insertion takes $O(\log n)$ amortized time and $O(\log^2 n)$ worst-case time. [Data layout](#rival-layout)
 
 **Proof.**
 
@@ -607,7 +621,7 @@ All promotions preserve path-max values. If $u$ and $v$ were connected, the last
 
 Initially $P$ is closed under taking parents. Promoting $x\in P$ changes only children sets and parent pointers involving $x$, its parent, and its grandparent, which are in $P$ or null. The final attachment also stays within $P$. Thus subtrees outside $P$ retain their original balance and heights until the fix pass, and [Lemma R3](#lem-hb-rebalance) restores balance everywhere.
 
-Let $L=\log_\varphi(n+1)$. Both old root paths have length at most $L$ by [Lemma R1](#lem-hb-height), so $|P|\le2L+2$. $\mathrm{Perch}(u)$ takes at most $L$ promotions and increases the tree height to at most $L+1$ by [Lemma R4](#lem-hb-perch). The second perch takes at most $L+1$ promotions. After both perches and the final attachment, all heights are $O(L)$. Compute post-link depths by memoization and bucket-sort $P$ in $O(|P|)$ time. Each fix takes $O(L)$ promotions by [Lemma R2](#lem-hb-fix), giving the $O(L^2)$ worst-case insertion bound.
+Let $L=\log_\varphi(n+1)$. Both old root paths have at most $L$ edges by [Lemma R1](#lem-hb-height), so $|P|\le2L+2$. $\mathrm{Perch}(u)$ takes at most $L$ promotions and leaves the tree with height at most $L+2$ by [Lemma R4](#lem-hb-perch). The second perch takes at most $L+1$ promotions. After both perches and the final attachment, all heights are $O(L)$. Compute post-link depths by memoization and bucket-sort $P$ in $O(|P|)$ time. Each fix takes $O(L)$ promotions by [Lemma R2](#lem-hb-fix), giving the $O(L^2)$ worst-case insertion bound.
 
 By [Lemma R4](#lem-hb-perch), each perch contributes $O(L)$ to $\Psi$ through its endpoint, and the final attachment can increase only the new parent's height. Thus the link takes $O(L)$ time and adds $O(L)$ potential. Each promotion in a fix decreases $\Psi$ by at least two, and the other rebalancing work takes $O(|P|)$. Scaling the nonnegative potential, which starts at zero, gives $O(L)$ amortized insertion time. $\square$
 
@@ -637,17 +651,17 @@ The two original root paths form a parent-closed set $P$. Every parent pointer c
 
 Let $A=P\cap V(T'[y])$ and $W=\sum_{a\in A}\varphi^{r(a)}$. By (a), every $a\in A$ satisfies $r(a)\le r(y)$, and every value occurs at most twice, so
 ```math
-W\le 2\sum_{j=0}^{r(y)}\varphi^j<2\varphi^{r(y)+2},
+W\le 2\sum_{j=1}^{r(y)}\varphi^j<2\varphi^{r(y)+2},
 ```
 using $\sum_{j=0}^{k}\varphi^j=(\varphi^{k+1}-1)/(\varphi-1)<\varphi^{k+2}$.
 
-If $y$ has no children, then $h(y)=0$. Otherwise, let $c_0$ be a tallest child of $y$ and $H=h(c_0)$, so $h(y)=H+1$. When $y$ is processed, all its proper descendants are balanced (proof of [Lemma R3](#lem-hb-rebalance)). We build a *witness* tree $Q$ rooted at $c_0$: a vertex $x$ of $Q$ is *expanded* if $x\in P$ and $h(x)\ge3$, and then its two tallest children are its children in $Q$; otherwise $x$ is a leaf of $Q$. An expanded vertex $x$ of height $k\ge3$ is balanced, so its two tallest children have heights $k-1$ and at least $k-2$, and $\varphi^{k}=\varphi^{k-1}+\varphi^{k-2}$ is at most the sum of $\varphi^{h}$ over these two children. By induction over $Q$,
+If $y$ has no children, then $h(y)=1$. Otherwise, let $c_0$ be a tallest child of $y$ and $H=h(c_0)$, so $h(y)=H+1$. When $y$ is processed, all its proper descendants are balanced (proof of [Lemma R3](#lem-hb-rebalance)). Build a *witness* tree $Q$ rooted at $c_0$. At a vertex $x\in P$ with $h(x)\ge4$, expand $x$ by including its two tallest children in $Q$. All other vertices are leaves of $Q$. An expanded vertex of height $k$ is balanced, so its two tallest children have heights $k-1$ and at least $k-2$. Their contributions sum to at least $\varphi^{k-1}+\varphi^{k-2}=\varphi^k$. By induction over $Q$,
 ```math
 \varphi^H\le\sum_{\text{leaves }x\text{ of }Q}\varphi^{h(x)}.
 ```
 By (c), all vertices of $Q$ lie in $V(T'[y])$, so the expanded vertices lie in $A$, and the current parent of every leaf is $y$ or an expanded vertex, hence lies in $A$. We split the leaves $x$ into three classes.
 
-- If $x\in P$, then $h(x)\le2$ and $x\in A$, so these leaves contribute at most $\varphi^2W$.
+- If $x\in P$, then $x\in A$ and $h(x)\le3\le r(x)+2$. These leaves contribute at most $\varphi^2 W$.
 
 - If $x\notin P$ and its current parent $a$ is its parent before the insertion, then $h(x)=r(x)\le r(a)-1$ by (b), and every $a\in A$ is the parent of at most two leaves of $Q$; these leaves contribute at most $2\varphi^{-1}W$.
 
@@ -665,7 +679,7 @@ The bound holds only when $y$ is processed: right after the link, before the des
 
 <a name="thm-hb-stitch"></a>
 
-Consider the Rival-tree with the stitch-based link, starting from $n$ isolated vertices and inserting edges of distinct weights. After every insertion, the forest is a balanced T-MST, so its height is at most $\log_\varphi(n+1)$, and every path-max query takes $O(\log n)$ worst-case time. With the array of list heads, every insertion takes $O(\log n)$ amortized time and $O(\log^2 n)$ worst-case time. [Data layout](#rival-layout)
+Consider the Rival-tree with the stitch-based link, starting from $n$ isolated vertices and inserting edges of distinct weights. After every insertion, the forest is a balanced T-MST, so its height is at most $1+\log_\varphi(n+1)$, and every path-max query takes $O(\log n)$ worst-case time. With the array of list heads, every insertion takes $O(\log n)$ amortized time and $O(\log^2 n)$ worst-case time. [Data layout](#rival-layout)
 
 **Proof.**
 
@@ -675,7 +689,7 @@ For the amortized time, let $k_y$ be the number of promotions in $\mathrm{Fix}(y
 ```math
 \Delta\Psi=\sum_{y\in P}\bigl(h(y)-r(y)\bigr)\le 7|P|-2K,
 ```
-where $h(y)$ is the height after the insertion. The insertion takes $O(|P|+K)$ time: the link takes $O(L)$ time, the depths and the order of `Rebalance` take $O(|P|)$ time, and $\mathrm{Fix}(y)$ takes $O(1+k_y)$ time. With the potential $c\Psi$ for a suitable constant $c$, the amortized time is $O(|P|)=O(L)$, since $|P|\le2L+2$. Since $\Psi\ge0$ and $\Psi=0$ initially, every insertion takes $O(\log n)$ amortized time. $\square$
+where $h(y)$ is the height after the insertion. The insertion takes $O(|P|+K)$ time. The link takes $O(|P|)$ time, the depths and the order of `Rebalance` take $O(|P|)$ time, and $\mathrm{Fix}(y)$ takes $O(1+k_y)$ time. With the potential $c\Psi$ for a suitable constant $c$, the amortized time is $O(|P|)=O(L)$, since $|P|\le2L+2$. Since $\Psi\ge0$ and $\Psi=0$ initially, every insertion takes $O(\log n)$ amortized time. $\square$
 
 The $O(\log^2 n)$ worst-case bound of [Theorem R2](#thm-hb-stitch) is tight for a single insertion.
 
@@ -687,13 +701,266 @@ For infinitely many $n$, there is a balanced forest with $n$ vertices and an edg
 
 **Proof.**
 
-For $k\ge0$, let $B_k$ be the balanced tree of height $k$ defined by $B_0$ being a single vertex, $B_1$ a path with two vertices, $B_2$ a path with three vertices, and $B_k$ for $k\ge3$ a root with two children whose subtrees are $B_{k-1}$ and $B_{k-2}$. Its size is $|B_k|=O(\varphi^k)$.
+For $1\le k\le3$, let $B_k$ be a path on $k$ vertices rooted at one end. For $k\ge4$, give the root of $B_k$ two child subtrees $B_{k-1}$ and $B_{k-2}$. Each $B_k$ is balanced, has height $k$, and has size $O(\varphi^k)$.
 
-Fix $\ell\ge2$ and let $h_i=\ell+i$ for $i=0,\dots,\ell$. The first tree has a path $x_0,x_1,\dots,x_\ell$, where $x_\ell$ is the root and $p(x_{i-1})=x_i$. The vertex $x_0$ has two further subtrees $B_{\ell-1}$ and $B_{\ell-2}$, so $h(x_0)=h_0$. For $i\ge1$, the vertex $x_i$ has, besides $x_{i-1}$, children that are roots of copies of $B_{h_i-2},B_{h_i-4},\dots$, down to height $0$ or $1$; we call them the *stairs* of $x_i$. By induction, $h(x_i)=h_i$, and $x_i$ is balanced, since it has children of heights $h_i-1$ and $h_i-2$. The weights increase along the path, $\mathit{wt}(x_0)<\mathit{wt}(x_1)<\dots<\mathit{wt}(x_{\ell-1})$, and all other weights are arbitrary and distinct. The second tree is a copy of $B_{2\ell+1}$ with root $b$. The forest has $n=O(\varphi^{2\ell})$ vertices, so $\ell=\Omega(\log n)$.
+Fix $\ell\ge4$ and let $h_i=\ell+i$ for $i=0,\dots,\ell$. The first tree has a path $x_0,x_1,\dots,x_\ell$, where $x_\ell$ is the root and $p(x_{i-1})=x_i$. The vertex $x_0$ has two further subtrees $B_{\ell-1}$ and $B_{\ell-2}$, so $h(x_0)=h_0$. For $i\ge1$, the vertex $x_i$ has, besides $x_{i-1}$, children that are roots of copies of $B_{h_i-2},B_{h_i-4},\dots$, down to height $1$ or $2$. We call them the *stairs* of $x_i$. By induction, $h(x_i)=h_i$, and $x_i$ is balanced, since it has children of heights $h_i-1$ and $h_i-2$. The weights increase along the path, $\mathit{wt}(x_0)<\mathit{wt}(x_1)<\dots<\mathit{wt}(x_{\ell-1})$, and all other weights are arbitrary and distinct. The second tree is a copy of $B_{2\ell+1}$ with root $b$. The forest has $n=O(\varphi^{2\ell})$ vertices, so $\ell=\Omega(\log n)$.
 
-Insert an edge $(x_0,b,w)$ with $w<\mathit{wt}(x_0)$. In every call of [Algorithm R2](#alg-stitch), one endpoint is $b$, which is a root, and the other is some $x_i$, with pending weight $w$ or $\mathit{wt}(x_{i-1})$, which is smaller than $\mathit{wt}(x_i)$. So no endpoint climbs, and since $h(x_i)\le 2\ell<h(b)$, the vertex $x_i$ is attached below $b$, and the next call has the endpoints $x_{i+1}$ and $b$. This repeats until the root $x_\ell$ is attached below $b$. Now every $x_i$ with $i\ge1$ has lost its child $x_{i-1}$ and has only its stairs as children, whose heights differ by $2$. As long as its tallest remaining stair has height at least $2$, the vertex $x_i$ is unbalanced and $\mathrm{Fix}(x_i)$ promotes that stair, which removes it from the children of $x_i$ by either kind of promotion. Since the stairs are not affected by the processing of other vertices, $\mathrm{Fix}(x_i)$ performs one promotion for each stair of height at least $2$, that is, $\lfloor h_i/2\rfloor-1$ promotions. In total, the insertion performs $\sum_{i=1}^{\ell}(\lfloor h_i/2\rfloor-1)=\Omega(\ell^2)=\Omega(\log^2 n)$ promotions. $\square$
+Insert an edge $(x_0,b,w)$ with $w<\mathit{wt}(x_0)$. In every call of [Algorithm R2](#alg-stitch), one endpoint is $b$, which is a root, and the other is some $x_i$, with pending weight $w$ or $\mathit{wt}(x_{i-1})$, which is smaller than $\mathit{wt}(x_i)$. So no endpoint climbs, and since $h(x_i)\le 2\ell<h(b)$, the vertex $x_i$ is attached below $b$, and the next call has the endpoints $x_{i+1}$ and $b$. This repeats until the root $x_\ell$ is attached below $b$. Now every $x_i$ with $i\ge1$ has lost its child $x_{i-1}$ and has only its stairs as children, whose heights differ by $2$. As long as its tallest remaining stair has height at least $3$, the vertex $x_i$ is unbalanced and $\mathrm{Fix}(x_i)$ promotes that stair, which removes it from the children of $x_i$ by either kind of promotion. Since the stairs are not affected by the processing of other vertices, $\mathrm{Fix}(x_i)$ performs one promotion for each stair of height at least $3$, that is, $\lfloor(h_i-3)/2\rfloor$ promotions. In total, the insertion performs $\sum_{i=1}^{\ell}\lfloor(h_i-3)/2\rfloor=\Omega(\ell^2)=\Omega(\log^2 n)$ promotions. $\square$
 
 The two starting trees are reachable from singletons under the implementation's tie rule. Insert their edges by increasing depth of the new child, using strictly decreasing weights. Each partial tree contains every level above the deepest one entered, so the two final tallest children retain heights within one of the current maximum wherever the rival rule applies. The new vertex is a leaf, and with the new vertex first the stitch chooses it even on a height tie. The new weight is lighter than the old parent edges, so the new leaf attaches to its intended parent.
+
+## The 2–3 T-MST
+
+<a name="sec-23"></a>
+
+In [Proposition R1](#prop-hb-staircase), removing one child exposes a long sequence of gaps between the heights of the remaining children. The 2–3 T-MST rules out that configuration by requiring every smaller height to occur at each vertex. Limiting each height to two children also bounds the work needed to restore balance.
+
+[TwoThreeTree implementation](include/tmst/two_three_tree.h) · [Link and query procedures](include/tmst/join_tree.h)
+
+**Theorem H1.**
+
+<a name="thm-23"></a>
+
+A 2–3 T-MST on $n$ vertices has height at most $1+\lfloor\log_2 n\rfloor$ and uses $O(n)$ space. Perch insertions, one-sided Stitch insertions, and read-only path-max queries each take deterministic $O(\log n)$ worst-case time. Edge weights may tie.
+
+### Joins and height balance
+
+**Definition H1 (Join).** A *join* combines disjoint rooted trees by keeping one input root and making every other input root its child. All edges inside the input trees stay in place.
+
+A *sibling join* applies this operation to children of a common parent $x$. Keep a root $a$ whose edge to $x$ has minimum weight, breaking ties arbitrarily. For every other selected child $b$, replace $bx$ by $ba$ of the same weight. Each move is a [TW transformation](#tw-transformations) across $ax$, so all path-max values are preserved.
+
+**Definition H2.** A singleton is height-balanced. Joining two or three height-balanced trees of equal height gives a height-balanced tree. These are all the height-balanced trees. A *2–3 T-MST* is a T-MST whose components are height-balanced.
+
+The numbers two and three count the inputs to a join. For example, join three singletons, keeping $x$, and then join the result with two more trees of height $2$, again keeping $x$. Now $x$ has four children of heights $1,1,2,2$.
+
+**Lemma H1.** A tree is height-balanced exactly when each vertex $x$ has one or two children of every height from $1$ through $h(x)-1$. A height-balanced tree of height $h$ has between $2^{h-1}$ and $3^{h-1}$ vertices.
+
+**Proof.** Each join retaining $x$ raises its height from $i$ to $i+1$ and gives it one or two children of height $i$. Conversely, build the child subtrees recursively. Starting with $x$ alone, join it with the children of height $1$, then those of height $2$, and so on. At each step the tree containing $x$ has exactly the required height. The size bounds follow by induction on the last join. $\square$
+
+### Calibrating a vertex
+
+Suppose all child subtrees of $x$ are balanced. Let $b$ be its parent at entry. `Calibrate(x)` replaces the subtree at $x$ by a collection of balanced trees attached to $b$, leaving the parent edge of $b$ unchanged. We call this collection a *batch*. At a root the result must be a single tree. The C++ implementation calls this procedure `JoinTree::Repair`.
+
+**Algorithm H1. Height calibration.**
+
+```
+Reduce(x):
+    for each child height i in increasing order, including new heights:
+        while at least three children have height i:
+            if exactly three remain: join two of them
+            else: join three of them
+            put the joined tree at height i + 1
+
+Calibrate(x):
+    b = p(x)
+    Reduce(x)
+    g = smallest positive height missing among the children of x
+    for each child a taller than g, tallest first, lighter edge first on ties:
+        Promote(a)
+    h(x) = g
+    for y from p(x) up to but excluding b:
+        Reduce(y)
+        h(y) = 1 + max({0} union {h(c) for each child c of y})
+```
+
+For example, reducing $(1,2,2,2,4)$ gives $(1,2,3,4)$ and fills the gap. With $(1,2,4)$, the first missing height is $3$. Promoting the height-four child leaves $x$ at height $3$.
+
+Each [promotion](#sec-rival-algorithms) passes over the same vertex $x$. A shortcut sends a subtree to the current parent of $x$. A rotation makes the promoted child the new parent of $x$. Thus a rotated vertex receives the shortcuts up to the next rotation and one final subtree rooted at the next rotated vertex, or at $x$ if there is no further rotation.
+
+**Lemma H2.** The return walk needs only sibling joins. A vertex of height $t$ just before it rotates finishes at height $t$ or $t+1$. A batch contains at most three trees of any one height.
+
+**Proof.** At most one child of each height rotates. After the lighter edge is processed, the edge above $x$ is at most as heavy as the second edge, so the second child takes a shortcut. Rotation heights therefore decrease strictly.
+
+Consider a rotated vertex of height $t$. Let $q$ be the next rotation height, or $g$ if this is the last rotation. By induction in reverse rotation order, the final subtree has height $q$ or $q+1$, with height $g$ in the base case. The shortcut trees have heights in $(q,t]$, at most two per height and at most one at $t$.
+
+Below $t$, each height has at most two original children, two shortcuts, and one tree carried from the preceding height. The final subtree arrives at the lowest affected height, where there is no carry. This gives at most five candidates. With three, four, or five candidates, `Reduce` leaves one, one, or two children, respectively, and carries just one tree upward. At height $t$ there are no original children, and a final subtree of height $t$ rules out a carry from below. Thus at most two children reach $t$ and all lower heights remain occupied.
+
+The original parent receives at most two shortcuts per height and one final subtree in total. If $x$ was a root, the first promotion, if any, must rotate, so the output is a single tree. $\square$
+
+### Insertion and read-only queries
+
+<a name="sec-join-links"></a>
+
+The following procedures use height as the rank of a vertex. [AM-tree Pro](#sec-am-pro) uses subtree size in the same procedures. In both cases the rank increases strictly toward the root. We ignore self-loops.
+
+**Perch.** Expose $u$ at the root, then expose $v$ just below $u$ or at the root of its own component. Each time the moving endpoint passes a vertex $y$, calibrate $y$ immediately. Defer calibration of the moving endpoint until it has received all its children.
+
+```
+Expose(x, stop):
+    while p(x) != null and p(x) != stop:
+        y = p(x)
+        Promote(x)
+        Calibrate(y)
+
+PerchInsert(u, v, w):
+    Expose(u, null)
+    Expose(v, u)
+    p(v) = u
+    wt(v) = min(wt(v), w)
+    Calibrate(v)
+    Calibrate(u)
+```
+
+After a rotation, the batch from $y$ goes to $x$. After a shortcut, it goes to the next ancestor. Either way, $x$ continues along its original path. At the end of the first exposure, every child subtree of $u$ is balanced. The second exposure can therefore start inside one of them or in a separate tree. If the endpoints were connected, the edge from $v$ to $u$ now has weight $\mathrm{PM}_G(u,v)$. Otherwise $v$ is a root with infinite outgoing weight. The assignment implements the insertion in both cases. Calibrating $v$ first gives $u$ its final children, so the last call restores balance even at the root.
+
+**One-sided Stitch.** Keep a pending edge $(x,y,w)$ and choose the endpoint $x$ with smaller *pre-insertion* key $(\mathrm{rank}_0(x),\mathrm{id}(x))$. Save $q=p(x)$ and $t=\mathit{wt}(x)$.
+
+- If $t\le w$, leave the parent edge intact and continue with $(q,y,w)$.
+- If $t>w$, attach $x$ below $y$ with weight $w$ and continue with $(q,y,t)$. Attaching a root consumes the pending edge.
+
+In either case, calibrate $x$ before advancing to its **old** parent $q$. Keep arrivals separate from the old child list at each unprocessed vertex so its key remains unchanged. When the cursors meet, discard the self-loop and combine both sets of edits. Once the pending edge is gone, finish any remaining calibrations up to the root.
+
+When $q$ exists, each step slides one edge across an edge of no greater weight, preserving threshold connectivity. On a tie the old parent edge stays in place. An attachment cannot create a cycle because the old keys increase along the unprocessed path from $y$. The walk merges two increasing sequences of keys and visits their common suffix once. By the time $x$ is processed, all its old path children have been processed and every arrival is balanced. Lemma H2 therefore applies at every step.
+
+**Read-only queries.** Until the cursors meet, advance the lower-rank cursor, breaking ties arbitrarily, and accumulate the maximum weight traversed. If only one cursor is at a root, advance the other. Two distinct roots certify disconnection. A proper ancestor has higher rank, so neither cursor can pass the lowest common ancestor. The implementation can advance both cursors when each has rank below that of the other's parent. Lemma H1 bounds the number of advances by $O(\log n)$.
+
+### Why the scans take logarithmic time
+
+<a name="sec-join-scans"></a>
+
+A path can have $\Theta(\log n)$ vertices, each with $\Theta(\log n)$ children. The key is to scan only the affected part of each list. We first bound the sum of the scan lengths for one *pass*, meaning a single exposure or a complete one-sided Stitch. The two final endpoint calibrations in Perch are counted separately.
+
+**Lemma H3 (Total scan length).** For an exposure, sum over the vertices crossed by the moving endpoint, excluding the endpoint and the stop vertex. For Stitch, sum over the union of the two original root paths. Let $r_x$ be the height of $x$ at the start of the pass. Write $b_x$ for the minimum of $r_x$ and the old heights of the path children removed at $x$, counting a removal even if the child later returns. Write $z\to x$ when $z$ sends its batch to $x$ during the pass. Then
+```math
+m_x=\min\bigl(\{b_x\}\cup\{b_z:z\to x\}\bigr),
+\qquad \sum_x(1+r_x-m_x)=O(\log n).
+```
+The same bound holds for any scale $r$ spanning $O(\log n)$ and increasing by at least a positive constant per old path edge, provided Stitch orders its cursors by that scale and breaks ties by identifier.
+
+**Proof.** The differences $r_x-b_x$ telescope along at most two original paths. If $m_x<b_x$, choose one sender $z$ attaining the minimum and write
+```math
+r_x-m_x=(r_x-r_z)+(r_z-b_z).
+```
+Each sender has just one recipient, so its second term is counted at most once more. The first terms along old parent edges telescope as well. For new attachments in Stitch the selected intervals $[r_z,r_x)$ are disjoint. While one cursor waits at $x$ and the other has smaller scale, every new attachment goes to $x$, for which we selected only one sender. Before the recipient can change, both cursors must reach scale at least $r_x$. This bounds the sum by the length of the scale range. $\square$
+
+**Proof of Theorem H1.** We show that each batch from $x$ has heights in $[b_x,r_x+3]$. No old height below $b_x$ was lost, and `Reduce` never empties an occupied height, so $g\ge b_x$. For the upper bound, give a balanced tree $A$ with root $a$ the value
+```math
+F(A)=2+\sum_{c:\,p(c)=a}2^{h(c)},\qquad
+2^{h(a)}\le F(A)<2^{h(a)+1}.
+```
+The inequalities follow from Lemma H1. Each path vertex $z$ contributes two units for itself and $F(C)$ for each original off-path child subtree $C$, less than $4\cdot 2^{r_z}$ altogether. A root receiving a child subtree $C$ gains only $2^{h(C)}\le F(C)$, where $h(C)$ is the height of its root. A shortcut transfers a tree intact. On the return walk a join replaces two or three terms $2^i$ by one term $2^{i+1}$. Thus the total value of the output is bounded by the contributions and incoming values, with no double counting.
+
+Batches travel to larger old keys or leave the pass. At most two path vertices have any given old height, so the total available at $x$ is less than $2\sum_{i=1}^{r_x}4\cdot2^i<2^{r_x+4}$. This proves the upper bound, including for trees formed by initial joins.
+
+Only constantly many vertices can send a tree of height $i$. A sender either has old height in $[i-3,i]$ or lost a child on a path edge crossing from height at most $i$ to height above $i$. Each path crosses that boundary at most once. By Lemma H2, there are therefore $O(1)$ deliveries per height and $O(\log n)$ in the pass.
+
+Store the children in decreasing height order. At $x$, take the old children down to the smallest height among $r_x$, removals, and arrivals. Put these children and the arrivals into temporary buckets indexed by height. All visited heights lie in $[m_x,r_x+3]$. There are at most two old children per height, and each join eliminates a candidate. Locating the removed children, reducing the buckets, and promoting the excess therefore cost $O(1+r_x-m_x)$ plus the number of arrivals.
+
+For rotation heights $t_1>\cdots>t_j$, put $t_{j+1}=g$. By Lemma H2 the return scan at vertex $i$ only needs heights $t_{i+1}$ through $t_i+1$. For $j>0$ the sum is $O(j+t_1-g)$, covered by the same bound since $g\ge b_x$. Lemma H3 now gives $O(\log n)$ time per pass. Perch has two passes and can afford full scans at its two endpoints, each with $O(\log n)$ original and incoming children.
+
+Each vertex stores a parent, an edge weight, a height, a first child, and a next sibling. All calibrations reuse one array of $O(\log n)$ buckets, clearing only the entries visited. This gives $O(n)$ space and completes the proof. $\square$
+
+## AM-tree Pro
+
+<a name="sec-am-pro"></a>
+
+The strict AM-tree of [Ding et al. (2025)](#ref-ding2025amtree) requires every child subtree to contain at most two thirds of its parent's subtree. This allows a root to have arbitrarily many leaves. AM-tree Pro imposes a size constraint at each join, which also bounds the number of children of comparable size.
+
+[AMTreePro implementation](include/tmst/am_tree_pro.h) · [Link and query procedures](include/tmst/join_tree.h)
+
+**Theorem A1.**
+
+<a name="thm-am-pro"></a>
+
+An AM-tree Pro on $n$ vertices has height at most $1+\log_{3/2}n$ and uses $O(n)$ space. Perch insertions, one-sided Stitch insertions, and read-only path-max queries each take deterministic $O(\log n)$ worst-case time. Edge weights may tie.
+
+### Size balance and the prefix test
+
+**Definition A1.** A singleton is size-balanced. A larger tree is size-balanced if and only if it is a [join](#sec-23) of two size-balanced trees $A,B$ satisfying
+```math
+\max(|A|,|B|)\le 2\min(|A|,|B|).
+```
+An *AM-tree Pro* is a T-MST whose components are size-balanced.
+
+Either root may survive. Joining a singleton with a two-vertex tree gives a three-vertex path rooted at an end if the singleton survives, or a root with two leaves if the other root survives. Both outcomes are legal. In a sibling join the lighter parent edge determines which root survives.
+
+**Lemma A1 (Prefix test).** At each vertex $x$, list the child subtree sizes in nondecreasing order $a_1,\ldots,a_d$. Let $P_i=1+\sum_{j<i}a_j$ count $x$ and the preceding subtrees. A tree is size-balanced exactly when every vertex satisfies
+```math
+P_i/2\le a_i\le 2P_i \qquad (1\le i\le d).
+```
+
+**Proof.** If the test holds, start with $x$ alone and join its recursively built child subtrees in sorted order. Just before join $i$, the tree containing $x$ has size $P_i$, so the join is legal.
+
+Conversely, the joins retaining $x$ give some legal order of its children. Suppose consecutive sizes $a>b$ follow a prefix of size $P$. Legality gives $a\le 2P$ and $2b\ge P+a$. Hence $P/2\le b\le 2P$ and $(P+b)/2\le a\le 2(P+b)$. Swapping the two children preserves legality and leaves all later prefix sizes unchanged. Removing inversions gives the sorted order. $\square$
+
+At attachment, a child accounts for at most two thirds of the resulting tree. Later joins can only decrease this fraction, giving the strict AM bound and the height bound in Theorem A1. Each join also increases the prefix size by a factor of at least $3/2$, so the degree is at most $\log_{3/2}n$. The strengthening is strict. A root with three leaves satisfies the strict AM bound, but its third leaf has size $1<P_3/2=3/2$.
+
+The code stores children in decreasing size order. When `CheckChildren` reaches child $i$, the remaining size is $R=P_i+a_i$. It checks the equivalent inequalities $R/3\le a_i\le 2R/3$.
+
+### Calibrating by size
+
+Accepting a child of size $a$ increases the prefix from $P$ to $P+a$. If the next child of size $c$ would then be too small, join the pair first. A child larger than $2P$ starts a suffix to promote. We continue testing adjacent pairs in that suffix because a rotating child can receive subtrees from earlier in the scan.
+
+**Algorithm A1. Size calibration.**
+
+```
+Scan(x):
+    P = 1
+    L = children of x in nondecreasing order of size
+    while L is nonempty:
+        a = size of the first child
+        if L has a second child of size c and 2*c < P + a:
+            join the first two siblings
+            reinsert the result of size a + c into L in sorted order
+        else:
+            if a > 2*P and no child is marked: mark the first child
+            move the first child from L to the end of the scanned list
+            P = P + a
+    return the suffix starting at the marked child, or the empty list
+
+Calibrate(x):
+    b = p(x)
+    D = Scan(x)
+    for each child a in exact reverse order of D:
+        Promote(a)
+    recompute s(x) from the retained children
+    for y from p(x) up to but excluding b:
+        Scan(y)
+        recompute s(y)
+```
+
+For example, consider child sizes $(1,1,1,10)$. After the first leaf, $P=2$. Accepting the next leaf would make the third leaf too small, so the scan joins the two into a tree of size $2$. The resulting list is $(1,2,10)$. The last child exceeds twice the prefix size $4$, so we promote it and leave a balanced tree of size $4$ at $x$.
+
+**Lemma A2.** Every sibling join in `Scan` is legal. The retained children satisfy both prefix inequalities. The return walk restores balance using only sibling joins.
+
+**Proof.** The smallest candidate always satisfies $2a\ge P$. This holds initially, and the test on $c$ preserves it when the scan advances. A join keeps $P$ fixed and cannot decrease the smallest candidate. When a join occurs,
+```math
+P/2\le a\le c<(P+a)/2\le 3a/2.
+```
+Thus the two sizes are compatible. Also $a<P$ and $c<P$, so the result has size less than $2P$. Every scanned child satisfies the lower bound, and those before the mark satisfy the upper bound as well.
+
+Suppose the subtree at $x$ was size-balanced and had size $Y$ before we removed or added any child subtrees. Let $Q$ be the smallest removed size, or $Y$ if nothing was removed. Write $B$ for the size of the retained prefix, including $x$. We claim that $B\ge Q/2$, and $B\ge Y$ when nothing was removed. At the first mark, all remaining candidates exceed $2B$. They must be individual input trees because every earlier join produced a tree smaller than $2P\le 2B$. All old children preceding the first removal must therefore be retained. Otherwise the first one missing from the retained part had all its predecessors retained and hence had size at most $2B$, a contradiction. The old prefix test gives the claim. In particular, if nothing was removed and every arrival has size at most $2Y$, no child can be marked.
+
+Now consider a child of size $t$ just before it rotates. Its preceding prefix, including $x$, has size at most $2t$ by the lower bound. Promotions run in reverse scan order, so all new subtrees it receives come from this prefix. It keeps all its old children. By the preceding claim its return scan marks no suffix. Inducting in reverse rotation order proves the result. $\square$
+
+### Insertion and worst-case analysis
+
+Use the [Perch and one-sided Stitch procedures](#sec-join-links) with subtree size $s(x)$ as the rank. The prefix test makes this rank strictly increasing on every root path, so the same correctness and read-only query arguments apply. When the paths meet, a vertex may lose two children. Record both the sum of their old sizes to update $s(x)$ and the minimum to locate the first affected part of the list. Losing children of sizes $3$ and $8$, for example, subtracts $11$ but requires scanning down to size $3$.
+
+**Proof of Theorem A1.** In [Lemma H3](#sec-join-scans), let $s_0(x)$ be the subtree size at the start of the pass and set $r_x=\log_2 s_0(x)$. Each upward step increases this scale by at least $\log_2(3/2)$. It remains to show that maintaining the sorted lists fits the scan bound.
+
+**Sizes of the batches.** Every tree $A$ sent by $x$ satisfies
+```math
+2^{b_x-1}\le |A|\le 2^{r_x+1}.
+```
+For the lower bound, Lemma A2 gives $B\ge Q/2=2^{b_x-1}$. Each output tree contains the retained part or a promoted subtree larger than $2B$. For the upper bound, all vertices involved come from the two original paths and their off-path subtrees. On each path, the contributions reaching $x$ lie inside the highest original subtree of size at most $s_0(x)$, since batches travel to larger old keys or leave the pass. Together they supply at most $2s_0(x)$ vertices.
+
+On a scanned list, children of size at most $t$ have total size at most $3t$. The prefix before the last such child has size at most $2t$ by the lower bound. A batch consists of shortcut trees from this list and at most one final tree. Its trees of size at most $t$ therefore have total size at most $4t$. The same argument applies to the arrivals at a rotated root. Thus at most eight items per batch have size in $[u,2u]$. Only constantly many senders can contribute to this interval. By the size bounds, each has old size in $[u/2,4u]$ or lost a child across the boundary $4u$, which each path crosses at most once.
+
+**Merging and scanning.** Shortcut trees arrive largest first. Insert the final tree into this order in one pass over the batch. Merge arrivals in decreasing size order, linking the unvisited tail when one list runs out. In Stitch, when a batch arrives from $z$, earlier items have size at most $2^{r_z+1}$ and the new ones have size at least $2^{b_z-1}$. The merge can stop before visiting smaller old items. The constant count per factor of two bounds this work by $O(1+r_z-b_z)$ per sender.
+
+Scan down to the smallest removed or incoming size and include one smaller predecessor, if present, for the adjacent-pair test. Subtract the removed and selected old sizes from $s_0(x)$ to obtain the starting prefix. The predecessor satisfies the original lower bound. If there is no predecessor, the prefix starts at $1$. Hence the first candidate satisfies $2a\ge P$ in either case. Apart from the predecessor, all selected sizes lie in $[2^{m_x-1},2^{r_x+1}]$. The prefix test bounds the number of old children per factor of two by a constant, just as for arrivals. Assembling the scan therefore costs $O(1+r_x-m_x)$.
+
+Each join of sizes $a\le c$ reinserts a tree of size at most $2c$. It passes only constantly many candidates. Indeed, the candidates of size at most $t$ initially have total size $O(t)$ by summing over successive factor-of-two intervals, and a join cannot increase that total. All remaining candidates have size at least $c$. In the retained root's own child list, at most one old child can exceed the incoming child's size, which is at least half the retained tree's old size. Both insertions take constant time.
+
+**Return walks and endpoints.** Let $t_1\ge\cdots\ge t_j$ be the sizes at rotation and put $t_{j+1}=B$. The arrivals at rotated root $i$ have size at least $t_{i+1}$ by the promotion order. For $j>0$, the return scans therefore cost
+```math
+O\left(\sum_{i=1}^{j}\left(1+\log_2\frac{t_i}{t_{i+1}}\right)\right)
+=O\left(j+\log_2\frac{t_1}{B}\right).
+```
+The initial scan pays for the rotations, and the size bounds give $t_1/B\le 2^{r_x-b_x+2}$. Lemma H3 bounds the total work in the pass by $O(\log n)$.
+
+In Perch, when a crossed vertex loses a path child of old size $Q$, the moving endpoint's accumulated children total at most $Q-1$. Each new arrival has size at least $Q/2$, so a descending merge visits at most one old child before exhausting the arrivals. The two final endpoint scans each see only constantly many children per factor of two from the original lists, the two exposures, and the final batch from $v$. They cost $O(\log n)$ altogether. Replacing the height field by the subtree size and reusing sibling pointers for the scans gives $O(n)$ space. $\square$
 
 ## References
 

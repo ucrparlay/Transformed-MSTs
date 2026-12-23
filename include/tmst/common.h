@@ -6,21 +6,23 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace tmst {
 
-// The two link procedures of the paper (Algorithms 1 and 2).
-enum class LinkMode { kPerch, kStitch };
+enum class LinkMode { Perch, Stitch1Side, Stitch2Side };
 
 constexpr const char* ToString(LinkMode mode) {
   switch (mode) {
-    case LinkMode::kPerch:
+    case LinkMode::Perch:
       return "perch";
-    case LinkMode::kStitch:
-      return "stitch";
+    case LinkMode::Stitch1Side:
+      return "stitch-single";
+    case LinkMode::Stitch2Side:
+      return "stitch-double";
   }
   return "?";
 }
@@ -59,12 +61,61 @@ std::optional<W> PathMaxWalk(const std::vector<int>& p,
   return res;
 }
 
+template <class W>
+struct PathMeeting {
+  int vertex;
+  W weight;
+};
+
+// With ranks strictly increasing toward the root, the endpoint whose parent
+// has the lower rank cannot be a proper ancestor of the other endpoint.
+template <bool kCollectWeight, class Weights, class Promote>
+auto WalkByParentRank(const auto& p, const Weights& wt, const auto& rank,
+                      int u, int v, Promote promote)
+    -> PathMeeting<std::ranges::range_value_t<Weights>> {
+  using W = std::ranges::range_value_t<Weights>;
+  W weight = std::numeric_limits<W>::lowest();
+  if constexpr (std::numeric_limits<W>::has_infinity) {
+    weight = -std::numeric_limits<W>::infinity();
+  }
+  int pu = p[u], pv = p[v];
+  while (u != v) {
+    if (pu == -1 || (pv != -1 && rank[pv] < rank[pu])) {
+      std::swap(u, v);
+      std::swap(pu, pv);
+    }
+    if (pu == -1) return {-1, weight};  // Both sides reached distinct roots.
+
+    if (promote(u, pu)) {
+      // A promotion preserves the bottleneck and may change the other parent.
+      pv = p[v];
+    } else {
+      if constexpr (kCollectWeight) weight = std::max(weight, wt[u]);
+      u = pu;
+    }
+    pu = p[u];
+  }
+  return {u, weight};
+}
+
+template <class Weights>
+auto PathMaxByParentRank(const auto& p, const Weights& wt, const auto& rank,
+                         int u, int v)
+    -> std::optional<std::ranges::range_value_t<Weights>> {
+  if (u == v) return std::nullopt;
+  const auto meeting = WalkByParentRank<true>(
+      p, wt, rank, u, v, [](int, int) { return false; });
+  if (meeting.vertex == -1) return std::nullopt;
+  return meeting.weight;
+}
+
 // Checks that p is a forest whose roots are exactly the vertices of weight
 // max(), and that s (if given) holds the subtree sizes.
-template <class W>
-bool CheckForest(const std::vector<int>& p, const std::vector<W>& wt,
+template <class Weights>
+bool CheckForest(const auto& p, const Weights& wt,
                  const std::vector<int>* s = nullptr,
                  std::vector<int>* depth = nullptr) {
+  using W = std::ranges::range_value_t<Weights>;
   const int n = static_cast<int>(p.size());
   if (static_cast<int>(wt.size()) != n) return false;
   if (s != nullptr && static_cast<int>(s->size()) != n) return false;

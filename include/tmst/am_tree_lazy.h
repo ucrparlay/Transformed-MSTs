@@ -14,7 +14,7 @@
 
 namespace tmst {
 
-// The lazy AM-tree: UpwardCalibrate on both endpoints before every operation.
+// Both stitch modes calibrate up to the meeting point.
 template <LinkMode kLink, class W = int>
 class LazyAMTree {
  public:
@@ -29,20 +29,31 @@ class LazyAMTree {
   void Insert(int u, int v, W w) {
     assert(w < kInf);
     if (u == v) return;
-    UpwardCalibrate(u);
-    UpwardCalibrate(v);
-    if constexpr (kLink == LinkMode::kPerch) {
+    if constexpr (kLink == LinkMode::Perch) {
+      UpwardCalibrate(u);
+      UpwardCalibrate(v);
       PerchLink(u, v, w);
     } else {
-      StitchLink(u, v, w);
+      const int lca = CalibratePair<false>(u, v).vertex;
+      if constexpr (kLink == LinkMode::Stitch1Side) {
+        StitchOneSided(u, v, w);
+      } else {
+        StitchTwoSided(u, v, w, lca);
+      }
     }
   }
 
   std::optional<W> PathMax(int u, int v) {
     if (u == v) return std::nullopt;
-    UpwardCalibrate(u);
-    UpwardCalibrate(v);
-    return PathMaxWalk(p, wt, u, v);
+    if constexpr (kLink == LinkMode::Perch) {
+      UpwardCalibrate(u);
+      UpwardCalibrate(v);
+      return PathMaxByParentRank(p, wt, s, u, v);
+    } else {
+      const auto meeting = CalibratePair<true>(u, v);
+      if (meeting.vertex == -1) return std::nullopt;
+      return meeting.weight;
+    }
   }
 
   bool Check() const { return CheckForest(p, wt, &s); }
@@ -79,6 +90,16 @@ class LazyAMTree {
     }
   }
 
+  template <bool kCollectWeight>
+  auto CalibratePair(int u, int v) {
+    return WalkByParentRank<kCollectWeight>(
+        p, wt, s, u, v, [this](int x, int parent) {
+          if (!IsHeavy(x, parent)) return false;
+          Promote(x);
+          return true;
+        });
+  }
+
   // Promotes x until it is a root or a child of stop.
   void Perch(int x, int stop) {
     while (p[x] != -1 && p[x] != stop) Promote(x);
@@ -97,82 +118,77 @@ class LazyAMTree {
     }
   }
 
-  // Algorithm 2. s is not touched in the loop, so the rule sees the old
-  // sizes; the left vertices are recorded and the sizes fixed afterwards.
-  void StitchLink(int u, int v, W w) {
-    left.clear();
-    int a = u, b = v;
-    bool attached = false;
-    while (a != b && a != -1 && b != -1) {
-      if (w > wt[a]) {
-        if (attached) left.push_back({a, p[a], 0});
-        a = p[a];
-      } else if (w > wt[b]) {
-        if (attached) left.push_back({b, p[b], 0});
-        b = p[b];
-      } else {
-        if (s[b] < s[a] || (s[b] == s[a] && b < a)) std::swap(a, b);
-        attached = true;
-        int pa = p[a];
-        W wa = wt[a];
-        left.push_back({a, pa, 0});
-        p[a] = b;
-        wt[a] = w;
-        a = pa;
-        w = wa;
-      }
-    }
-    if (!attached) return;
-
-    // Disconnected: top's ancestors gain the attached tree.
-    int top = a == b ? -1 : (a == -1 ? b : a);
-    int old_top = top == -1 ? 0 : s[top];
-    KeepLastLeft();
-    RecomputeSizes();
-    if (top != -1) {
-      int delta = s[top] - old_top;
-      for (int x = p[top]; x != -1; x = p[x]) s[x] += delta;
-    }
-  }
-
-  struct Left {
-    int v, p, s;  // vertex, old parent, old size
+  struct StitchFront {
+    int vertex;
+    int old_size;
+    int64_t size_delta = 0;
   };
 
-  // Dedups left (keeping the last occurrence) and fills in the old sizes.
-  void KeepLastLeft() {
-    for (std::size_t i = left.size(); i-- > 0;) {
-      Left& e = left[i];
-      if (s[e.v] > 0) {
-        e.s = s[e.v];
-        s[e.v] = -e.s;
-      } else {
-        e.v = -1;
-      }
+  // Finalize the current vertex and carry its size change to the old parent.
+  // When linking, the old parent instead loses the whole original subtree.
+  void AdvanceStitch(StitchFront& from, StitchFront& to, W& w, bool link) {
+    const int x = from.vertex;
+    const int parent = p[x];
+    const int size = static_cast<int>(from.old_size + from.size_delta);
+    if (from.size_delta != 0) s[x] = size;
+    if (link) {
+      to.size_delta += size;
+      from.size_delta = -from.old_size;
+      p[x] = to.vertex;
+      std::swap(w, wt[x]);
     }
-    std::size_t k = 0;
-    for (std::size_t i = 0; i < left.size(); i++) {
-      if (left[i].v == -1) continue;
-      s[left[i].v] = left[i].s;
-      left[k++] = left[i];
-    }
-    left.resize(k);
+    from.vertex = parent;
+    if (parent != -1) from.old_size = s[parent];
   }
 
-  // left is in children-first order, so one pass suffices.
-  void RecomputeSizes() {
-    for (const Left& e : left) {
-      if (e.p != -1) s[e.p] -= e.s;
+  void FinishStitchSizes(const StitchFront& a, const StitchFront& b) {
+    if (a.vertex == b.vertex) {
+      // At the LCA, every vertex lost on one path was gained on the other.
+      assert(a.size_delta + b.size_delta == 0);
+      return;
     }
-    for (const Left& e : left) {
-      if (p[e.v] != -1) s[p[e.v]] += s[e.v];
+
+    // Linking two components adds a subtree to the remaining ancestor path.
+    const auto& remaining = a.vertex == -1 ? b : a;
+    if (remaining.size_delta == 0) return;
+    for (int x = remaining.vertex; x != -1; x = p[x]) {
+      s[x] = static_cast<int>(s[x] + remaining.size_delta);
     }
+  }
+
+  void StitchOneSided(int u, int v, W w) {
+    StitchFront a{u, s[u]}, b{v, s[v]};
+    while (a.vertex != b.vertex && a.vertex != -1) {
+      if (b.old_size < a.old_size) std::swap(a, b);
+      AdvanceStitch(a, b, w, w < wt[a.vertex]);
+    }
+    FinishStitchSizes(a, b);
+  }
+
+  // The original paths are disjoint below their LCA. Each front finalizes
+  // vertices as it leaves them, even when advancing without linking.
+  void StitchTwoSided(int u, int v, W w, int lca) {
+    StitchFront a{u, s[u]}, b{v, s[v]};
+    while (a.vertex != b.vertex && a.vertex != -1) {
+      // Treat the LCA as the root of the affected subtree.
+      if (a.vertex != lca && w >= wt[a.vertex]) {
+        AdvanceStitch(a, b, w, false);
+      } else if (b.vertex != lca && w >= wt[b.vertex]) {
+        AdvanceStitch(b, a, w, false);
+      } else {
+        if (b.old_size < a.old_size ||
+            (b.old_size == a.old_size && b.vertex < a.vertex)) {
+          std::swap(a, b);
+        }
+        AdvanceStitch(a, b, w, true);
+      }
+    }
+    FinishStitchSizes(a, b);
   }
 
   std::vector<int> p;  // parent, -1 for a root
   std::vector<W> wt;   // parent edge weight, max() for a root
   std::vector<int> s;  // subtree size
-  std::vector<Left> left;
 };
 
 }  // namespace tmst

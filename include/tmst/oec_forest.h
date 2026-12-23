@@ -16,11 +16,13 @@
 
 namespace tmst {
 
-// The OEC-forest [Song et al., SIGMOD'24] (Section 6 of the paper).
-// Random vertex priorities, heap-ordered forest, one-sided stitch that only
-// reads and writes the endpoint of lower priority.
-template <class W = int>
+// A heap-ordered forest with random vertex priorities. Stitch1Side is the
+// OEC-forest [Song et al., SIGMOD'24]; Stitch2Side is priority-based stitch.
+template <class W = int, LinkMode kLink = LinkMode::Stitch1Side>
 class OECForest {
+  static_assert(kLink == LinkMode::Stitch1Side || kLink == LinkMode::Stitch2Side,
+                "OECForest supports Stitch1Side and Stitch2Side");
+
  public:
   using weight_type = W;
 
@@ -31,33 +33,45 @@ class OECForest {
     std::shuffle(priority.begin(), priority.end(), rng);
   }
 
-  static std::string Name() { return "oec-forest"; }
+  static std::string Name() {
+    return kLink == LinkMode::Stitch1Side ? "oec-forest"
+                                         : "oec-forest-stitch-double";
+  }
 
   void Insert(int u, int v, W w) {
     assert(w < kInf);
-    // Each step leaves only endpoints above v in priority. Writing v now
-    // cannot affect the parent edges read by the remaining steps.
-    while (v != -1 && u != v) {
-      if (priority[u] < priority[v]) std::swap(u, v);
-      int parent = p[v];
-      if (w <= wt[v]) {
-        p[v] = u;
-        std::swap(w, wt[v]);
+    if constexpr (kLink == LinkMode::Stitch1Side) {
+      // Each step leaves only endpoints above v in priority. Writing v now
+      // cannot affect the parent edges read by the remaining steps.
+      while (v != -1 && u != v) {
+        if (priority[u] < priority[v]) std::swap(u, v);
+        int parent = p[v];
+        if (w < wt[v]) {
+          p[v] = u;
+          std::swap(w, wt[v]);
+        }
+        v = parent;
       }
-      v = parent;
+    } else {
+      // Either endpoint can climb past a parent edge no heavier than w.
+      while (u != v && u != -1 && v != -1) {
+        if (wt[u] <= w) {
+          u = p[u];
+        } else if (wt[v] <= w) {
+          v = p[v];
+        } else {
+          if (priority[u] < priority[v]) std::swap(u, v);
+          int parent = p[v];
+          p[v] = u;
+          std::swap(w, wt[v]);
+          v = parent;
+        }
+      }
     }
   }
 
   std::optional<W> PathMax(int u, int v) const {
-    std::optional<W> max_weight;
-    while (u != v) {
-      // The lower endpoint cannot be an ancestor of the higher endpoint.
-      if (priority[u] < priority[v]) std::swap(u, v);
-      if (p[v] == -1) return std::nullopt;
-      if (!max_weight || *max_weight < wt[v]) max_weight = wt[v];
-      v = p[v];
-    }
-    return max_weight;
+    return PathMaxByParentRank(p, wt, priority, u, v);
   }
 
   bool Check() const {

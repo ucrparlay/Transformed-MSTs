@@ -77,16 +77,12 @@ int main(int argc, char** argv) {
 
   using tmst::LinkMode;
   RunAll<tmst::OECForest<>, tmst::WeightedDSU<>,
-         tmst::LazyAMTree<LinkMode::kPerch>,
-         tmst::LazyAMTree<LinkMode::kStitch>,
-         tmst::StrictAMTree<LinkMode::kPerch>,
-         tmst::StrictAMTree<LinkMode::kStitch>,
-         tmst::StrictAMTree<LinkMode::kPerch, int, true>,
-         tmst::StrictAMTree<LinkMode::kStitch, int, true>,
+         tmst::LazyAMTree<LinkMode::Perch>,
+         tmst::LazyAMTree<LinkMode::Stitch2Side>,
+         tmst::StrictAMTree<LinkMode::Perch>,
+         tmst::StrictAMTree<LinkMode::Stitch2Side>,
          tmst::BottleneckTree<>,
-         tmst::RivalTree<LinkMode::kPerch>, tmst::RivalTree<LinkMode::kStitch>,
-         tmst::RivalTree<LinkMode::kPerch, int, true>,
-         tmst::RivalTree<LinkMode::kStitch, int, true>,
+         tmst::RivalTree<LinkMode::Perch>, tmst::RivalTree<LinkMode::Stitch2Side>,
          tmst::LinkCutTree<>>(wl);
   return 0;
 }

@@ -9,7 +9,6 @@
 #include <limits>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -105,145 +104,14 @@ class ChildrenByHeight {
   std::vector<uint8_t> key;
 };
 
-// The same as ChildrenByHeight, but the nonempty heads are kept in a hash
-// table keyed by (y, k), so the space is O(n) instead of O(n log n). Open
-// addressing with linear probing and backward-shift deletion; the table has
-// at least 2n slots and at most n - 1 entries.
-class HashedChildrenByHeight {
- public:
-  HashedChildrenByHeight(int n, int keys)
-      : keys(keys),
-        bits(std::bit_width(std::bit_ceil(2 * static_cast<std::size_t>(
-                 std::max(n, 1)))) - 1),
-        mod((std::size_t{1} << bits) - 1),
-        slots(mod + 1),
-        mask(n, 0),
-        next(n, -1),
-        prev(n, -1),
-        key(n, 0) {
-    assert(keys <= 64);
-  }
-
-  void Add(int y, int c, int k) {
-    assert(0 <= k && k < keys);
-    key[c] = static_cast<uint8_t>(k);
-    Slot& e = slots[Find(y, k)];
-    prev[c] = -1;
-    if (e.y == -1) {
-      e = {y, c, static_cast<uint8_t>(k)};
-      next[c] = -1;
-      mask[y] |= uint64_t{1} << k;
-    } else {
-      next[c] = e.head;
-      prev[e.head] = c;
-      e.head = c;
-    }
-  }
-
-  void Remove(int y, int c) {
-    int k = key[c];
-    if (prev[c] != -1) {
-      next[prev[c]] = next[c];
-    } else if (next[c] != -1) {
-      slots[Find(y, k)].head = next[c];
-    } else {
-      Erase(Find(y, k));
-      mask[y] &= ~(uint64_t{1} << k);
-    }
-    if (next[c] != -1) prev[next[c]] = prev[c];
-  }
-
-  int Height(int y) const { return std::bit_width(mask[y]); }
-
-  // As ChildrenByHeight::Heavy; looks up the table only if group k - 1 is
-  // empty.
-  int Heavy(int y) const {
-    int k = std::bit_width(mask[y]) - 1;
-    if (k < 2 || (mask[y] >> (k - 1) & 1) != 0) return -1;
-    int c = slots[Find(y, k)].head;
-    return next[c] == -1 ? c : -1;
-  }
-
-  // Checks that the lists hold exactly the children given by p, grouped by h.
-  bool Check(const std::vector<int>& p, const std::vector<int>& h) const {
-    const int n = static_cast<int>(p.size());
-    std::vector<int> num_children(n, 0), listed(n, 0);
-    for (int x = 0; x < n; x++) {
-      if (p[x] != -1) num_children[p[x]]++;
-    }
-    std::size_t entries = 0, nonempty = 0;
-    for (const Slot& e : slots) entries += e.y != -1;
-    for (int y = 0; y < n; y++) {
-      for (int k = 0; k < keys; k++) {
-        const Slot& e = slots[Find(y, k)];
-        bool listed_here = (mask[y] >> k & 1) != 0;
-        if ((e.y != -1) != listed_here) return false;
-        if (!listed_here) continue;
-        nonempty++;
-        int last = -1;
-        for (int c = e.head; c != -1; c = next[c]) {
-          if (p[c] != y || key[c] != k || h[c] != k) return false;
-          if (prev[c] != last) return false;
-          if (++listed[y] > num_children[y]) return false;
-          last = c;
-        }
-      }
-      if ((keys < 64 && mask[y] >> keys != 0) ||
-          listed[y] != num_children[y]) {
-        return false;
-      }
-    }
-    return entries == nonempty;
-  }
-
- private:
-  struct Slot {
-    int y = -1;  // -1 for an empty slot
-    int head = -1;
-    uint8_t k = 0;
-  };
-
-  std::size_t Home(int y, int k) const {
-    uint64_t x = static_cast<uint64_t>(y) * keys + k;
-    return static_cast<std::size_t>((x * 0x9E3779B97F4A7C15ull) >>
-                                    (64 - bits));
-  }
-
-  // The slot of (y, k), or the empty slot where it would go.
-  std::size_t Find(int y, int k) const {
-    std::size_t i = Home(y, k);
-    while (slots[i].y != -1 && (slots[i].y != y || slots[i].k != k)) {
-      i = (i + 1) & mod;
-    }
-    return i;
-  }
-
-  void Erase(std::size_t i) {
-    for (std::size_t j = (i + 1) & mod; slots[j].y != -1; j = (j + 1) & mod) {
-      std::size_t h = Home(slots[j].y, slots[j].k);
-      if (((j - h) & mod) >= ((j - i) & mod)) {
-        slots[i] = slots[j];
-        i = j;
-      }
-    }
-    slots[i] = Slot{};
-  }
-
-  int keys;
-  int bits;
-  std::size_t mod;
-  std::vector<Slot> slots;
-  std::vector<uint64_t> mask;
-  std::vector<int> next, prev;
-  std::vector<uint8_t> key;
-};
-
 // The Rival-tree (Algorithm 3 of the paper): every vertex of height k >= 3
 // has a child of height k - 1 and a rival of height at least k - 2. After the
 // link, Rebalance fixes the vertices on the old root paths of u and v.
-// kHash selects HashedChildrenByHeight.
-template <LinkMode kLink, class W = int, bool kHash = false>
+template <LinkMode kLink, class W = int>
 class RivalTree {
+  static_assert(kLink == LinkMode::Perch || kLink == LinkMode::Stitch2Side,
+                "RivalTree supports Perch and two-sided Stitch");
+
  public:
   using weight_type = W;
 
@@ -256,14 +124,14 @@ class RivalTree {
         depth(n, 0) {}
 
   static std::string Name() {
-    return std::string("rival-") + ToString(kLink) + (kHash ? "-hash" : "");
+    return kLink == LinkMode::Perch ? "rival-perch" : "rival-stitch";
   }
 
   void Insert(int u, int v, W w) {
     assert(w < kInf);
     if (u == v) return;
     CollectPaths(u, v);
-    if constexpr (kLink == LinkMode::kPerch) {
+    if constexpr (kLink == LinkMode::Perch) {
       PerchLink(u, v, w);
     } else {
       if (!StitchLink(u, v, w)) return;
@@ -435,8 +303,7 @@ class RivalTree {
   std::vector<int> p;  // parent, -1 for a root
   std::vector<W> wt;   // parent edge weight, max() for a root
   std::vector<int> h;  // stored height, 0 for a leaf
-  std::conditional_t<kHash, HashedChildrenByHeight, ChildrenByHeight>
-      children;
+  ChildrenByHeight children;
 
   // Scratch space for Insert. mark[x] is stamp if x is in path, and -stamp
   // once depth[x] is known.
